@@ -1,0 +1,54 @@
+name: Public Bare Repositories
+
+on:
+  repository_dispatch:
+    types: [update-bare-repos]
+  workflow_dispatch:
+
+env:
+  REPOS: |
+    Aiven-Open/elasticsearch-connector-for-apache-kafka
+    Aiven-Open/jdbc-connector-for-apache-kafka
+
+concurrency:
+  group: bare-repo-export
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish-bare-repos:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: clone bare repositories an zip
+        run: |
+          mkdir -p export
+
+          for repo in $REPOS; do
+            repo_name="${repo#*/}"
+            echo "clone and zip $repo..."
+            git clone --bare "https://github.com/${repo}.git" "export/${repo_name}.git"
+            (cd export && zip -r "${repo_name}-bare.zip" "${repo_name}.git")
+          done
+
+      - name: create new release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: backup-${{ github.run_number }}
+          name: "Bare-Repositories (Run #${{ github.run_number }})"
+          files: export/*.zip
+          make_latest: true
+
+      - name: keep only last 2 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # retrive all releases after 3rd entry delete including the tag
+          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[2:][].tagName' | while read -r old_tag; do
+            if [ -n "$old_tag" ]; then
+              echo "deleting old release and tag: $old_tag"
+              gh release delete "$old_tag" --repo "${{ github.repository }}" --yes --cleanup-tag
+            fi
+          done
