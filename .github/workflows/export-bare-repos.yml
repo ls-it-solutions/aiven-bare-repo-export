@@ -2,7 +2,7 @@ name: Public Bare Repositories
 
 on:
   schedule:
-    - cron: '17 * * * *' # Prüft stündlich (Minute 17 vermeidet Lastspitzen zur vollen Stunde)
+    - cron: '17 * * * *'
   repository_dispatch:
     types: [update-bare-repos]
   workflow_dispatch:
