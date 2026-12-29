@@ -1,6 +1,8 @@
 name: Public Bare Repositories
 
 on:
+  schedule:
+    - cron: '17 * * * *' # Prüft stündlich (Minute 17 vermeidet Lastspitzen zur vollen Stunde)
   repository_dispatch:
     types: [update-bare-repos]
   workflow_dispatch:
@@ -22,33 +24,66 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: clone bare repositories an zip
+      - name: clone bare repositories and check for changes
+        id: check
         run: |
           mkdir -p export
+          BASE_URL="https://github.com"
+          COMBINED_HASH=""
 
           for repo in $REPOS; do
             repo_name="${repo#*/}"
-            echo "clone and zip $repo..."
-            git clone --bare "https://github.com/${repo}.git" "export/${repo_name}.git"
-            (cd export && zip -r "${repo_name}-bare.zip" "${repo_name}.git")
+            echo "clone $repo (alle Branches & Tags)..."
+            
+            git clone --mirror "${BASE_URL}/${repo}.git" "export/${repo_name}.git"
+
+            # remove internal GitHub Pull-Request-Refs
+            git -C "export/${repo_name}.git" for-each-ref --format="delete %(refname)" refs/pull | git -C "export/${repo_name}.git" update-ref --stdin
+
+            # create fingerprint over all branches and tags
+            repo_hash=$(git -C "export/${repo_name}.git" show-ref | sha256sum | cut -d' ' -f1)
+            COMBINED_HASH="${COMBINED_HASH}${repo_name}:${repo_hash};"
+
+            # zip
+            (cd export && zip -X -r "${repo_name}-bare.zip" "${repo_name}.git")
           done
+          
+          # cumulate fingerprint
+          CURRENT_STATE=$(echo -n "$COMBINED_HASH" | sha256sum | cut -d' ' -f1)
+          echo "current state: $CURRENT_STATE"
+
+          # last state from most recent release
+          LAST_STATE=$(gh release view --repo "${{ github.repository }}" --json body --jq '.body' 2>/dev/null || echo "")
+
+          if [ "$CURRENT_STATE" == "$LAST_STATE" ]; then
+            echo "no changes in repositories .. no release needed."
+            echo "changed=false" >> $GITHUB_OUTPUT
+          else
+            echo "changes detected! creating new release..."
+            echo "changed=true" >> $GITHUB_OUTPUT
+            echo "state=$CURRENT_STATE" >> $GITHUB_OUTPUT
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       - name: create new release
+        if: steps.check.outputs.changed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: backup-${{ github.run_number }}
           name: "Bare-Repositories (Run #${{ github.run_number }})"
+          body: ${{ steps.check.outputs.state }}
           files: export/*.zip
           make_latest: true
 
-      - name: keep only last 2 releases
+      - name: keep last 2 releases only
+        if: steps.check.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # retrive all releases after 3rd entry delete including the tag
           gh release list --repo "${{ github.repository }}" --limit 100 --json tagName --jq '.[2:][].tagName' | while read -r old_tag; do
             if [ -n "$old_tag" ]; then
-              echo "deleting old release and tag: $old_tag"
+              echo "delete old release und tag: $old_tag"
               gh release delete "$old_tag" --repo "${{ github.repository }}" --yes --cleanup-tag
             fi
           done
