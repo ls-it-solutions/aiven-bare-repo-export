@@ -1,10 +1,10 @@
-name: Public Bare Repositories
+name: Public Mirror Repositories
 
 on:
   schedule:
     - cron: '17 * * * *'
   repository_dispatch:
-    types: [update-bare-repos]
+    types: [update-mirror-repos]
   workflow_dispatch:
 
 env:
@@ -13,18 +13,18 @@ env:
     Aiven-Open/jdbc-connector-for-apache-kafka
 
 concurrency:
-  group: bare-repo-export
+  group: mirror-repo-export
   cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
-  publish-bare-repos:
+  publish-mirror-repos:
     runs-on: ubuntu-latest
 
     steps:
-      - name: clone bare repositories and check for changes
+      - name: clone mirror repositories and check for changes
         id: check
         run: |
           mkdir -p export
@@ -45,7 +45,7 @@ jobs:
             COMBINED_HASH="${COMBINED_HASH}${repo_name}:${repo_hash};"
 
             # zip
-            (cd export && zip -X -r "${repo_name}-bare.zip" "${repo_name}.git")
+            (cd export && zip -X -r "${repo_name}-mirror.zip" "${repo_name}.git")
           done
           
           # cumulate fingerprint
@@ -71,7 +71,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: backup-${{ github.run_number }}
-          name: "Bare-Repositories (Run #${{ github.run_number }})"
+          name: "Mirror-Repositories (Run #${{ github.run_number }})"
           body: ${{ steps.check.outputs.state }}
           files: export/*.zip
           make_latest: true
