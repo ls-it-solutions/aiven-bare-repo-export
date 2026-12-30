@@ -1,5 +1,5 @@
-# aiven-bare-repo-export
-aiven-bare-repo-export  for elasticsearch-connector-for-apache-kafka and  jdbc-connector-for-apache-kafka
+# aiven-mirror-repo-export
+aiven-mirror-repo-export  for elasticsearch-connector-for-apache-kafka and  jdbc-connector-for-apache-kafka
 
 This repo uses the github actions to create release artifacts
 consisting of the mirror repos of 
